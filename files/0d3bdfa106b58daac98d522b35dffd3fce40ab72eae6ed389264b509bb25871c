@@ -24,17 +24,20 @@ form{display:flex;gap:6px;padding:8px 10px}form input{flex:1;min-width:0;font:in
 .rise{animation:rise calc(.3s*var(--t)) var(--ease) backwards}@keyframes rise{from{opacity:0;transform:translateY(10px)}}body.in>*{animation:rise calc(.34s*var(--t)) var(--ease) backwards}body.in>:nth-child(n+4){animation-delay:.03s}body.in>ul{animation-delay:.06s}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #in{display:flex;gap:6px;padding:0 10px 10px;flex-wrap:wrap}#in button{flex:1;height:32px;font-size:13px;background:var(--wash);padding:0 6px}#in button:hover{background:color-mix(in srgb,var(--accent) 28%,var(--panel))}
+#ly{font:700 15px "Yu Gothic UI","Yu Gothic",sans-serif}#ly[aria-pressed=true]{background:var(--wash);color:var(--strong)}body.ly #list,body.ly #res,body.ly #tabs{display:none!important}#lyr{display:none;flex:1;min-height:0;flex-direction:column}body.ly #lyr{display:flex}
+#lines{flex:1;overflow:auto;min-height:0;padding:6px 14px 0;font-size:16px;line-height:1.35;user-select:text;position:relative}#lines:after{content:"";display:block;height:140px}#lines p{margin:0;padding:6px 8px;border-radius:10px;min-height:14px;color:var(--soft);transition:color calc(.25s*var(--t))}#lines p.go{cursor:pointer}#lines p.go:hover{background:var(--wash)}#lines p.on{color:var(--strong);font-weight:700}
+#lyb{display:flex;align-items:center;gap:4px;padding:4px 10px 8px 16px;font-size:12px;color:var(--soft);border-top:1px solid var(--line)}#lyb span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lyb button{height:28px;padding:0 9px;font-size:12.5px;background:var(--wash);color:var(--text)}#lyb[hidden]{display:none}
 #msg{padding:0 16px;font-size:13px}#msg:not(:empty){padding-bottom:6px}
 </style>
 <header><b><span aria-hidden="true">音</span>Плеер</b><button class="i" id="off" title="Выключить и освободить память"></button><button class="i" id="hide" title="Свернуть, музыка продолжит играть"></button></header>
 <div id="video"></div>
-<div id="now"><div id="cover" style="flex:none" aria-hidden="true"></div><div><div id="title">Музыка не включена</div><div id="sub"></div></div><button class="i" id="svc" title="Показать окно сервиса: вход, выбор песни, пропуск рекламы" aria-pressed="false"></button></div>
+<div id="now"><div id="cover" style="flex:none" aria-hidden="true"></div><div><div id="title">Музыка не включена</div><div id="sub"></div></div><button class="i" id="ly" title="Текст песни" aria-pressed="false">詞</button><button class="i" id="svc" title="Показать окно сервиса: вход, выбор песни, пропуск рекламы" aria-pressed="false"></button></div>
 <div id="seek" hidden><span id="t0">0:00</span><input type="range" id="pos" min="0" max="1" step="1" value="0" aria-label="Перемотка"><span id="t1">0:00</span></div>
 <div id="ctl"><button class="i" id="prev" title="Предыдущая"></button><button class="i" id="play" title="Играть"></button><button class="i" id="next" title="Следующая"></button>
 <button class="i" id="mute" title="Без звука"></button><input type="range" id="vol" min="0" max="100" aria-label="Громкость"><span id="pct"></span></div>
 <form id="add"><input id="url" type="text" placeholder="Найти трек или вставить ссылку" aria-label="Найти трек или вставить ссылку" autocomplete="off" spellcheck="false"><button title="Найти" class="i"></button></form>
 <div id="tabs" hidden><button type="button" data-s="yt">YouTube</button><button type="button" data-s="sc">SoundCloud</button><button type="button" class="i" id="back" title="Закрыть поиск, вернуться к списку"></button></div>
-<div id="msg" role="status"></div><ul id="res" hidden></ul><ul id="list"></ul>
+<div id="msg" role="status"></div><ul id="res" hidden></ul><ul id="list"></ul><div id="lyr"><div id="lines"></div><div id="lyb" hidden><span id="lyn"></span><button id="ly0" title="Строки спешат: показывать позже">Позже</button><button id="ly1" title="Строки отстают: показывать раньше">Раньше</button></div></div>
 <div id="in" title="Открыть сервис во вкладке: там можно войти. Если в поиске что-то написано, откроется поиск по этому названию"></div>
 <script src="theme.js"></script>
 <script>
@@ -58,13 +61,13 @@ const now=()=>d.tracks[d.index], save=()=>post({type:'save',data:d}), whole=t=>t
 const raw=m=>frame&&frame.contentWindow&&frame.contentWindow.postMessage(m,SV[cur].o[0]);
 const yt=(func,...args)=>raw(JSON.stringify({event:'command',func,args})), sc=(method,value)=>raw(JSON.stringify({method,value}));
 const say=t=>$('msg').textContent=t||'';
-const state=()=>{const t=now();$('title').textContent=$('title').title=t?t.title:'Список пуст';$('sub').textContent=t?(t.by?t.by+', ':'')+SV[t.s].n:'';cover(t);$('play').innerHTML=ic(playing?'pause':'play');$('play').title=playing?'Пауза':'Играть';post({type:'state',playing,title:t?t.title:''})};
+const state=()=>{const t=now();$('title').textContent=$('title').title=t?t.title:'Список пуст';$('sub').textContent=t?(t.by?t.by+', ':'')+SV[t.s].n:'';cover(t);$('play').innerHTML=ic(playing?'pause':'play');$('play').title=playing?'Пауза':'Играть';post({type:'state',playing,title:t?t.title:''});lyrics()};
 let art=null;function cover(t){const k=t?t.s+t.id:'';if(k===art)return;art=k;const c=$('cover');c.textContent=t&&t.s!=='yt'?SV[t.s].a:t?'':'音';c.style.backgroundImage=t&&t.s==='yt'?`url(https://i.ytimg.com/vi/${t.id}/default.jpg)`:''}
 // Окно сервиса спрятано: играет только музыка. Показываем, если попросили или без него не обойтись
 function service(on){document.body.classList.toggle('svc',on);$('svc').setAttribute('aria-pressed',on);if(cur==='yt')raw({hoshi:'show',value:on})}
 let len=0,drag=false,shownAt=-1;const mmss=x=>{x=Math.max(0,x|0);const h=x/3600|0,m=(x/60|0)%60,s=String(x%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+s:m+':'+s};
-function time(at,total){if(total>0&&total!==len){len=total;$('pos').max=Math.floor(total);$('t1').textContent=mmss(total);$('seek').hidden=false}if(at==null||drag||document.hidden||(at|0)===shownAt||!len)return;shownAt=at|0;$('pos').value=shownAt;$('t0').textContent=mmss(at);$('pos').style.setProperty('--v',at/len*100+'%')}
-function noTime(){len=0;shownAt=-1;$('seek').hidden=true}
+function time(at,total){if(at!=null){at0=at;atT=performance.now()}if(total>0&&total!==len){len=total;$('pos').max=Math.floor(total);$('t1').textContent=mmss(total);$('seek').hidden=false}if(at==null||drag||document.hidden||(at|0)===shownAt||!len)return;shownAt=at|0;$('pos').value=shownAt;$('t0').textContent=mmss(at);$('pos').style.setProperty('--v',at/len*100+'%')}
+function noTime(){at0=null;len=0;shownAt=-1;$('seek').hidden=true}
 function setPlaying(p){if(p){clearTimeout(wait);clearTimeout(next);errors=0;say()}if(p!==playing){playing=p;if(p)push();state()}}
 function push(){const v=muted?0:d.volume;if(cur==='yt')yt('setVolume',v);else if(cur==='sc')sc('setVolume',v);else raw({hoshi:'cmd',cmd:'volume',value:v})}
 function volume(v,keep){d.volume=Math.max(0,Math.min(100,v));$('vol').value=d.volume;$('vol').style.setProperty('--v',d.volume+'%');$('pct').textContent=d.volume+'%';$('mute').innerHTML=ic(muted||!d.volume?'mute':'sound');push();if(!keep)save()}
@@ -112,7 +115,27 @@ addEventListener('message',e=>{
   if(i.duration>0||i.currentTime!=null)time(i.currentTime,i.duration);
   if('playerState' in i){if(i.playerState===0)advance();else setPlaying(i.playerState===1||(i.playerState===3&&playing))}
 });
-window.hoshi={play(){frame?command('play'):load(d.index)},toggle(){playing?command('pause'):this.play()},nudge(n){muted=false;volume(d.volume+n)}};
+window.hoshi={play(){frame?command('play'):load(d.index)},toggle(){playing?command('pause'):this.play()},nudge(n){muted=false;volume(d.volume+n)},next(){load(d.index+1)},prev(){load(d.index-1)},mute(){$('mute').onclick()}};
+// ----- текст песни: ищем, только когда его открыли -----
+let at0=null,atT=0,lyKey='',lyN=0,lyWait=0,rows=[],lyI=-1,shift=0,lyTry=0,lyT=0;const lyGot=new Map;
+const lyOn=()=>document.body.classList.contains('ly');
+function lyShow(on){document.body.classList.toggle('ly',on);$('ly').setAttribute('aria-pressed',on);clearInterval(lyT);if(on){lyKey='';lyrics();lyT=setInterval(follow,150)}else{lyN++;clearTimeout(lyWait)}}
+const note=t=>{const p=document.createElement('p');p.textContent=t;$('lines').replaceChildren(p);rows=[];$('lyb').hidden=true};
+function lyrics(){if(!lyOn())return;const t=now();if(!t){lyKey='';note('Список пуст.');return}
+  const k=t.s+t.id+'|'+t.title;if(k===lyKey)return;if(lyKey.split('|')[0]!==t.s+t.id){lyTry=0;shift=0;note('Ищу текст…')}clearTimeout(lyWait);const n=++lyN;
+  if(lyGot.has(k)){lyKey=k;put_(lyGot.get(k));return}
+  if(!frame){note('Включи песню, и я найду её текст.');return}
+  const raw_=/^(YouTube|Spotify|Яндекс|SoundCloud): |^Песня по умолчанию$/.test(t.title);if((raw_||((t.s==='yt'||t.s==='sc')&&!len))&&lyTry<10){lyTry++;lyWait=setTimeout(lyrics,700);return}
+  if(raw_){lyKey=k;note('Не знаю названия песни, поэтому текст не найти.');return}
+  lyKey=k;post({type:'lyrics',title:t.title,by:t.by||'',len:Math.round(len),n})}
+function gotLyrics(m){if(m.n!==lyN||!lyOn())return;if(!m.data){lyKey='';note('База текстов не ответила. Закрой текст и открой ещё раз.');return}if(lyGot.size>20)lyGot.clear();lyGot.set(lyKey,m.data);put_(m.data)}
+function put_(o){lyI=-1;rows=[];$('lines').scrollTop=0;if(!o.synced&&!o.plain){note('Текста этой песни в базе нет.');return}
+  const out=[],timed=!!o.synced&&(cur==='yt'||cur==='sc');for(const l of(o.synced||o.plain).split('\n')){const m=[...l.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)],x=l.replace(/\[\d+:[\d.]+\]|<\d+:[\d.]+>/g,'').trim();if(o.synced&&!m.length)continue;if(timed)for(const q of m)out.push([q[1]*60+ +q[2],x]);else out.push([0,x])}
+  if(timed)out.sort((a,b)=>a[0]-b[0]);$('lines').replaceChildren(...out.map(([s,x])=>{const p=document.createElement('p');p.textContent=x||(timed?'♪':'');if(timed){p.className='go';p.onclick=()=>{if(String(getSelection()))return;const v=Math.max(0,s-shift);if(cur==='yt')yt('seekTo',v,true);else sc('seekTo',v*1000);at0=v;atT=performance.now()};rows.push([s,p])}return p}));
+  $('lyn').textContent=o.name+', LRCLIB';$('lyn').title='Текст из открытой базы LRCLIB: '+o.name;$('ly0').hidden=$('ly1').hidden=!timed;$('lyb').hidden=false;follow()}
+function follow(){if(!rows.length||at0==null||document.hidden)return;const t=at0+(playing?Math.min(3,(performance.now()-atT)/1000):0)+shift+.15;let i=-1;while(i+1<rows.length&&rows[i+1][0]<=t)i++;if(i===lyI)return;
+  if(rows[lyI])rows[lyI][1].classList.remove('on');lyI=i;const b=$('lines');if(i<0)return;const p=rows[i][1];p.classList.add('on');if(!b.matches(':hover'))b.scrollTo({top:p.offsetTop-b.clientHeight*.36,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+function lyMove(v){shift=Math.round((shift+v)*10)/10;lyI=-2;document.querySelectorAll('#lines .on').forEach(p=>p.classList.remove('on'));follow();say(shift?'Строки '+(shift>0?'раньше':'позже')+' на '+String(Math.abs(shift)).replace('.',',')+' с':'')}
 function list(){
   mark();$('list').replaceChildren(...d.tracks.map((t,i)=>{const v=SV[t.s],li=document.createElement('li');li.className=i===d.index?'on':'';
     const b=document.createElement('span');b.className='sv';b.textContent=v.a;b.title=v.n;b.style.background=v.c;
@@ -121,6 +144,7 @@ function list(){
     x.onclick=()=>{d.tracks.splice(i,1);if(i===d.index)load(i<d.tracks.length?i:0);else{if(i<d.index)d.index--;list()}save()};li.append(b,a,x);return li}))}
 $('play').onclick=()=>hoshi.toggle();$('next').onclick=()=>load(d.index+1);$('prev').onclick=()=>load(d.index-1);
 $('vol').oninput=e=>{muted=false;volume(+e.target.value,true)};$('vol').onchange=save;$('mute').onclick=()=>{muted=!muted;volume(d.volume,true)};
+$('ly').onclick=()=>lyShow(!lyOn());$('ly0').onclick=()=>lyMove(-.5);$('ly1').onclick=()=>lyMove(.5);
 $('svc').onclick=()=>service(!document.body.classList.contains('svc'));
 $('pos').oninput=e=>{drag=true;$('t0').textContent=mmss(+e.target.value);e.target.style.setProperty('--v',e.target.value/len*100+'%')};$('pos').onchange=e=>{const v=+e.target.value;if(cur==='yt')yt('seekTo',v,true);else if(cur==='sc')sc('seekTo',v*1000);shownAt=-1;setTimeout(()=>drag=false,400)};
 $('hide').onclick=()=>post({type:'hide'});$('off').onclick=()=>post({type:'off'});
@@ -131,7 +155,7 @@ const link=u=>/^(https?:\/\/|spotify:|www\.)|\.(com|ru|by|kz|be)\//i.test(u.trim
 let where='yt',asked='',askN=0,typing=0,got=[],cache={};
 const same=(a,b)=>a&&b&&a.s===b.s&&a.id===b.id;
 function mark(){document.querySelectorAll('#res .r').forEach((li,i)=>{const t=got[i],q=d.tracks.some(x=>same(x,t));li.classList.toggle('on',same(t,now()));const b=li.lastElementChild;b.innerHTML=ic(q?'done':'plus');b.title=q?'Уже в списке':'Добавить в список'})}
-function searching(on){$('res').hidden=$('tabs').hidden=!on;$('list').hidden=on;if(!on){askN++;asked='';got=[];$('res').replaceChildren()}}
+function searching(on){if(on&&lyOn())lyShow(false);$('res').hidden=$('tabs').hidden=!on;$('list').hidden=on;if(!on){askN++;asked='';got=[];$('res').replaceChildren()}}
 function ask(){clearTimeout(typing);const q=$('url').value.trim();if(!q||link(q))return;const k=where+q.toLowerCase();if(asked===k)return;asked=k;say();searching(true);
   document.querySelectorAll('#tabs [data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===where));$('res').scrollTop=0;
   const n=++askN;if(cache[k])return found({n,items:cache[k]});got=[];$('res').replaceChildren(...Array.from({length:5},()=>{const e=document.createElement('li');e.className='sk';return e}));post({type:'search',s:where,q,n})}
@@ -158,7 +182,7 @@ $('add').onsubmit=e=>{e.preventDefault();const u=$('url').value,t=parse(u);
 const colors=c=>{tint(c);document.documentElement.style.setProperty('--t',c.glide??1)};
 if(wv)wv.addEventListener('message',e=>{const m=e.data;
   if(m.type==='init'){if(Array.isArray(m.data.tracks))d=Object.assign(d,m.data);d.tracks=d.tracks.map(t=>({s:t.s||'yt',id:String(t.id),title:String(t.title||''),by:String(t.by||'')})).filter(t=>SV[t.s]&&SV[t.s].ok.test(t.id));colors(m.colors);volume(d.volume,true);list();state()}
-  if(m.type==='found')found(m);
+  if(m.type==='found')found(m);if(m.type==='lyrics')gotLyrics(m);
   if(m.type==='shown'){document.body.classList.remove('in');void document.body.offsetWidth;document.body.classList.add('in');setTimeout(()=>document.body.classList.remove('in'),500)}
   if(m.type==='colors')colors(m.colors)});
 tint({frame:'#b7c6f5',panel:'#faf7ff',text:'#43264a',accent:'#c93a70'});for(const[i,n]of[['off','off'],['hide','down'],['prev','prev'],['play','play'],['next','next'],['svc','win']])$(i).innerHTML=ic(n);$('add').lastElementChild.innerHTML=ic('find');$('back').innerHTML=ic('x');
