@@ -1,0 +1,87 @@
+// Вырезание персонажа. Работает в стороне от страницы и закрывается вместе с окном правки.
+// Учим цвета фона и персонажа, потом ищем самую дешёвую границу между ними: она охотнее идёт по контурам рисунка.
+let W=0,H=0,w=0,h=0,k=1,full=null,L=null,ex=null,ey=null,mask=null,plain=false;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lin=new Float32Array(256).map((_,i)=>{const v=i/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}),cb=t=>t>.008856?Math.cbrt(t):7.787*t+.1379;
+function lab(d,n){const o=new Float32Array(n*3);for(let i=0;i<n;i++){const r=lin[d[i*4]],g=lin[d[i*4+1]],b=lin[d[i*4+2]],x=cb((.4124*r+.3576*g+.1805*b)/.9505),y=cb(.2126*r+.7152*g+.0722*b),z=cb((.0193*r+.1192*g+.9505*b)/1.089);o[i*3]=116*y-16;o[i*3+1]=500*(x-y);o[i*3+2]=200*(y-z)}return o}
+function setup(img){
+  W=img.width;H=img.height;full=img.data;k=Math.min(1,300/Math.max(W,H));w=Math.max(8,Math.round(W*k));h=Math.max(8,Math.round(H*k));
+  const s=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++){const y0=y*H/h|0,y1=Math.max(y0+1,(y+1)*H/h|0);for(let x=0;x<w;x++){const x0=x*W/w|0,x1=Math.max(x0+1,(x+1)*W/w|0);let r=0,g=0,b=0,n=0;for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){const q=(j*W+i)*4;r+=full[q];g+=full[q+1];b+=full[q+2];n++}const q=(y*w+x)*4;s[q]=r/n;s[q+1]=g/n;s[q+2]=b/n}}
+  L=lab(s,w*h);ex=new Float32Array(w*h);ey=new Float32Array(w*h);let m=0,c=0;const df=(a,b)=>{a*=3;b*=3;return(L[a]-L[b])**2+(L[a+1]-L[b+1])**2+(L[a+2]-L[b+2])**2};
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(x<w-1){ex[i]=df(i,i+1);m+=ex[i];c++}if(y<h-1){ey[i]=df(i,i+w);m+=ey[i];c++}}
+  const B=1/(2*m/c+1e-6);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;ex[i]=x<w-1?.12+Math.exp(-ex[i]*B):0;ey[i]=y<h-1?.12+Math.exp(-ey[i]*B):0}}
+// смесь нескольких цветов с разбросом
+function model(idx,K){
+  const n=idx.length,step=Math.max(1,n/4000|0),pts=[];for(let i=0;i<n;i+=step)pts.push(idx[i]*3);if(pts.length<K*4)return null;
+  const C=[pts[pts.length>>1]].map(p=>[L[p],L[p+1],L[p+2]]),D=p=>{let b=1e9,j=0;for(let c=0;c<C.length;c++){const d=(L[p]-C[c][0])**2+(L[p+1]-C[c][1])**2+(L[p+2]-C[c][2])**2;if(d<b){b=d;j=c}}return[b,j]};
+  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+  while(C.length<K){let sum=0;const d=pts.map(p=>{const v=D(p)[0];sum+=v;return v});let r=rnd()*sum,i=0;while(i<d.length-1&&(r-=d[i])>0)i++;C.push([L[pts[i]],L[pts[i]+1],L[pts[i]+2]])}
+  let G=null;for(let it=0;it<8;it++){const A=C.map(()=>new Float64Array(10));for(const p of pts){const a=A[D(p)[1]],x=L[p],y=L[p+1],z=L[p+2];a[0]++;a[1]+=x;a[2]+=y;a[3]+=z;a[4]+=x*x;a[5]+=x*y;a[6]+=x*z;a[7]+=y*y;a[8]+=y*z;a[9]+=z*z}
+    A.forEach((a,c)=>{if(a[0])C[c]=[a[1]/a[0],a[2]/a[0],a[3]/a[0]]});G=A}
+  const out=[];G.forEach((a,c)=>{const q=a[0];if(q<3)return;const[x,y,z]=C[c],xx=a[4]/q-x*x+6,xy=a[5]/q-x*y,xz=a[6]/q-x*z,yy=a[7]/q-y*y+6,yz=a[8]/q-y*z,zz=a[9]/q-z*z+6,A=yy*zz-yz*yz,B=xz*yz-xy*zz,E=xy*yz-xz*yy,det=xx*A+xy*B+xz*E;if(!(det>0))return;
+    out.push([x,y,z,A/det,B/det,E/det,(xx*zz-xz*xz)/det,(xy*xz-xx*yz)/det,(xx*yy-xy*xy)/det,Math.log(q/pts.length)-.5*Math.log(det)])});return out}
+function cost(G,i){i*=3;let s=0;for(const g of G){const x=L[i]-g[0],y=L[i+1]-g[1],z=L[i+2]-g[2],e=g[9]-.5*(x*x*g[3]+y*y*g[6]+z*z*g[8]+2*(x*y*g[4]+x*z*g[5]+y*z*g[7]));if(e>-60)s+=Math.exp(e)}return s>0?-Math.log(s):60}
+// самая дешёвая граница: u=1 персонаж, 0 фон
+function solve(f,u,lam,iters){
+  const n=w*h,px=new Float32Array(n),py=new Float32Array(n),v=u.slice(),T=.35,Sg=.35;
+  for(let it=0;it<iters;it++){
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){const cx=lam*ex[i],cy=lam*ey[i];if(x<w-1){const q=px[i]+Sg*(v[i+1]-v[i]);px[i]=q>cx?cx:q<-cx?-cx:q}if(y<h-1){const q=py[i]+Sg*(v[i+w]-v[i]);py[i]=q>cy?cy:q<-cy?-cy:q}}
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){const d=px[i]-(x?px[i-1]:0)+py[i]-(y?py[i-w]:0),o=u[i];let q=o+T*(d-f[i]);q=q<0?0:q>1?1:q;u[i]=q;v[i]=2*q-o}}
+  return u}
+// связные куски: fn(список точек, касается ли края)
+function parts(test,fn){const n=w*h,seen=new Uint8Array(n),st=new Int32Array(n);for(let s=0;s<n;s++){if(seen[s]||!test(s))continue;let a=0,b=0,edge=false;st[b++]=s;seen[s]=1;while(a<b){const i=st[a++],x=i%w;if(!x||x===w-1||i<w||i>=n-w)edge=true;if(x&&!seen[i-1]&&test(i-1)){seen[i-1]=1;st[b++]=i-1}if(x<w-1&&!seen[i+1]&&test(i+1)){seen[i+1]=1;st[b++]=i+1}if(i>=w&&!seen[i-w]&&test(i-w)){seen[i-w]=1;st[b++]=i-w}if(i<n-w&&!seen[i+w]&&test(i+w)){seen[i+w]=1;st[b++]=i+w}}fn(st.slice(0,b),edge)}}
+function clean(u,hint){const n=w*h;let big=0;parts(i=>u[i]>.5,p=>{big=Math.max(big,p.length)});parts(i=>u[i]>.5,p=>{if(p.length<big*.08&&!(hint&&p.some(i=>hint[i]===1)))for(const i of p)u[i]=0});parts(i=>u[i]<=.5,(p,e)=>{if(!e&&p.length<n*.012&&!(hint&&p.some(i=>hint[i]===2)))for(const i of p)u[i]=1});return u}
+// Однотонный фон: заливка от краёв. Замкнутый контур защищает белое платье на белом фоне
+function flood(power){
+  const n=w*h,edge=[];for(let x=0;x<w;x++)edge.push(x);for(let y=1;y<h*.97;y++)edge.push(y*w,y*w+w-1);
+  const bins=[];for(const i of edge){const p=i*3,f=bins.find(b=>(b[0]-L[p])**2+(b[1]-L[p+1])**2+(b[2]-L[p+2])**2<36);if(f)f[3]++;else bins.push([L[p],L[p+1],L[p+2],1])}bins.sort((a,b)=>b[3]-a[3]);
+  const pal=bins.slice(0,3).filter(b=>b[3]>edge.length*.1),share=pal.reduce((s,b)=>s+b[3],0)/edge.length;if(share<.62)return null;
+  const tol=(4+power*.16)**2,near=i=>pal.some(b=>(b[0]-L[i*3])**2+(b[1]-L[i*3+1])**2+(b[2]-L[i*3+2])**2<tol),u=new Float32Array(n).fill(1),st=[];let gone=0;const add=i=>{if(u[i]&&near(i)){u[i]=0;gone++;st.push(i)}};edge.forEach(add);
+  while(st.length){const i=st.pop(),x=i%w;if(x)add(i-1);if(x<w-1)add(i+1);if(i>=w)add(i-w);if(i<n-w)add(i+w)}return gone>n*.08&&gone<n*.95?u:null}
+// Догадки, где стоит персонаж: ширина сверху, расширение книзу, верхний край, сила
+const GUESS=[[.62,.34,.02,1],[.50,.40,.08,1],[.80,.25,-.08,1],[.62,.34,.02,.45]];
+function guess(v,bias){
+  const n=w*h,[a0,a1,top,pw]=GUESS[v],pr=new Float32Array(n);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const X=(x+.5)/w*2-1,Y=(y+.5)/h;pr[y*w+x]=clamp((Math.hypot(X/(a0+a1*Y),Math.max(0,.5-Y)/(.5-top))-.95)*3.4,-2,3)}
+  const u=new Float32Array(n).map((_,i)=>pr[i]<0?1:0),f=new Float32Array(n);
+  for(let it=0;it<5;it++){const F=[],B=[];for(let i=0;i<n;i++){if(!it?pr[i]<-.9:u[i]>.5)F.push(i);else if(it||pr[i]>.5)B.push(i)}
+    const a=model(F,7),b=model(B,8);if(!a||!b)break;for(let i=0;i<n;i++)f[i]=clamp(cost(a,i)-cost(b,i),-6,6)*.45+pr[i]*pw*(it?.6:1)+bias;solve(f,u,10,100)}
+  clean(u);
+  // насколько граница идёт по настоящим контурам и сколько цветов по обе стороны путается
+  let len=0,sum=0,area=0,mix=0;const F=[],B=[];for(let i=0;i<n;i++){const q=u[i]>.5;(q?F:B).push(i);if(q)area++;if(i%w<w-1&&q!==u[i+1]>.5){len++;sum+=ex[i]}if(i<n-w&&q!==u[i+w]>.5){len++;sum+=ey[i]}}
+  const a=model(F,7),b=model(B,8);if(!a||!b||!len)return{u,score:9};for(let i=0;i<n;i+=3)if((cost(a,i)<cost(b,i))!==u[i]>.5)mix++;area/=n;
+  return{u,score:sum/len+mix*3/n*1.6+(area<.12||area>.9?1:0)+len/(w+h)*.03,e:sum/len,mix:mix*3/n}}
+let tries=null,which=0;
+function auto(power,next){
+  const p=next?null:flood(power);plain=!!p;if(p){tries=null;which=-1;return mask=clean(p)}
+  if(!next||!tries){tries=GUESS.map((_,v)=>guess(v,(power-30)*.035)).sort((a,b)=>a.score-b.score);which=next?0:0}else which=(which+1)%tries.length;
+  return mask=tries[which].u.slice()}
+// Мазок: hint 1 — вернуть, 2 — стереть. Умная кисть растекается по похожему цвету и останавливается у контура
+function brush(hint,smart){
+  const n=w*h,old=mask,on=[];for(let i=0;i<n;i++)if(hint[i])on.push(i);if(!on.length)return mask;const want=hint[on[0]]===1?1:0,out=old.slice();for(const i of on)out[i]=want;if(!smart)return mask=out;
+  const bins=[];for(const i of on){const p=i*3,f=bins.find(b=>(b[0]-L[p])**2+(b[1]-L[p+1])**2+(b[2]-L[p+2])**2<49);if(f)f[3]++;else bins.push([L[p],L[p+1],L[p+2],1])}bins.sort((a,b)=>b[3]-a[3]);const pal=bins.filter((b,i)=>!i||b[3]>on.length*.24); // главный цвет мазка, случайно задетые соседи не в счёт
+  const far=i=>{let m=1e9;for(const b of pal)m=Math.min(m,(b[0]-L[i*3])**2+(b[1]-L[i*3+1])**2+(b[2]-L[i*3+2])**2);return Math.sqrt(m)},step=(a,b)=>Math.hypot(L[a*3]-L[b*3],L[a*3+1]-L[b*3+1],L[a*3+2]-L[b*3+2]);
+  const D=new Float32Array(n).fill(9),B=Array.from({length:101},()=>[]),px=1.9/Math.max(w,h);for(const i of on){D[i]=0;if(far(i)<8)B[0].push(i)}
+  for(let q=0;q<100;q++)for(let z=0;z<B[q].length;z++){const i=B[q][z],d=D[i];if((d*100|0)!==q)continue;const x=i%w,go=j=>{if((old[j]>.5)===!!want&&!hint[j])return;const v=Math.fround(d+px+Math.max(0,step(i,j)-1.6)*.045+Math.max(0,far(j)-7)*.03);if(v<1&&v<D[j]){D[j]=v;B[v*100|0].push(j)}};if(x)go(i-1);if(x<w-1)go(i+1);if(i>=w)go(i-w);if(i<n-w)go(i+w)}
+  const R=new Uint8Array(n);for(let i=0;i<n;i++)if(D[i]<1){R[i]=1;out[i]=want}
+  // крошки, которые остались внутри растёкшегося мазка, забираем вместе с ним
+  parts(i=>(out[i]>.5)!==!!want,(p,e)=>{if(p.length>n*.004)return;let t=0,c=0;for(const i of p)for(const j of[i-1,i+1,i-w,i+w])if(j>=0&&j<n&&(out[j]>.5)===!!want){c++;t+=R[j]}if(c&&t>c*.5)for(const i of p)out[i]=want});
+  return mask=out}
+// Мелкая маска → точный мягкий край на исходном размере, без ореола старого фона
+function finish(){
+  const n=w*h,r=2,box=a=>{const t=new Float32Array(n),o=new Float32Array(n);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,c=0;for(let i=Math.max(0,x-r);i<=Math.min(w-1,x+r);i++){s+=a[y*w+i];c++}t[y*w+x]=s/c}for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,c=0;for(let j=Math.max(0,y-r);j<=Math.min(h-1,y+r);j++){s+=t[j*w+x];c++}o[y*w+x]=s/c}return o};
+  const lo=[0,1,2].map(()=>new Float32Array(n));for(let y=0;y<h;y++)for(let x=0;x<w;x++){const y0=y*H/h|0,y1=Math.max(y0+1,(y+1)*H/h|0),x0=x*W/w|0,x1=Math.max(x0+1,(x+1)*W/w|0);let c=0,s=[0,0,0];for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){const q=(j*W+i)*4;s[0]+=full[q];s[1]+=full[q+1];s[2]+=full[q+2];c++}for(let z=0;z<3;z++)lo[z][y*w+x]=s[z]/c/255}
+  const mul=(a,b)=>a.map((v,i)=>v*b[i]),m=lo.map(box),mp=box(mask),cp=lo.map(c=>box(mul(c,mask))),v=[[0,0],[0,1],[0,2],[1,1],[1,2],[2,2]].map(([a,b])=>box(mul(lo[a],lo[b])).map((q,i)=>q-m[a][i]*m[b][i])),A=[0,1,2,3].map(()=>new Float32Array(n)),e=.0012;
+  for(let i=0;i<n;i++){const a=v[0][i]+e,b=v[1][i],c=v[2][i],d=v[3][i]+e,g=v[4][i],l=v[5][i]+e,p=cp.map((q,z)=>q[i]-m[z][i]*mp[i]),X=d*l-g*g,Y=c*g-b*l,Z=b*g-c*d,D=a*X+b*Y+c*Z;A[0][i]=(X*p[0]+Y*p[1]+Z*p[2])/D;A[1][i]=(Y*p[0]+(a*l-c*c)*p[1]+(b*c-a*g)*p[2])/D;A[2][i]=(Z*p[0]+(b*c-a*g)*p[1]+(a*d-b*b)*p[2])/D;A[3][i]=mp[i]-A[0][i]*m[0][i]-A[1][i]*m[1][i]-A[2][i]*m[2][i]}
+  const S=A.map(box),near=box(box(mask)),N=W*H,al=new Uint8ClampedArray(N),out=new Uint8ClampedArray(full);
+  for(let Y=0;Y<H;Y++){const fy=clamp((Y+.5)*h/H-.5,0,h-1),y=Math.min(h-2,fy|0),ty=fy-y;for(let X=0;X<W;X++){const fx=clamp((X+.5)*w/W-.5,0,w-1),x=Math.min(w-2,fx|0),tx=fx-x,i=y*w+x,a=(1-tx)*(1-ty),b=tx*(1-ty),c=(1-tx)*ty,d=tx*ty,at=q=>q[i]*a+q[i+1]*b+q[i+w]*c+q[i+w+1]*d,q=(Y*W+X)*4,near_=at(near);let z;
+    if(near_<.004)z=0;else if(near_>.996)z=1;else{z=at(S[0])*full[q]/255+at(S[1])*full[q+1]/255+at(S[2])*full[q+2]/255+at(S[3]);const u=at(mask);z=z*.75+u*.25;z=clamp((z-.28)/.5,0,1);z=z*z*(3-2*z)}al[Y*W+X]=z*full[q+3]}}
+  // цвет полупрозрачного края берём у ближайших непрозрачных соседей
+  let ring=[];const done=new Uint8Array(N);for(let i=0;i<N;i++){if(al[i]>235)done[i]=1;else if(al[i]>4)ring.push(i)}
+  for(let pass=0;pass<8&&ring.length;pass++){const next=[],set=[];for(const i of ring){const x=i%W,y=i/W|0;let r=0,g=0,b=0,c=0;for(let j=Math.max(0,y-1);j<=Math.min(H-1,y+1);j++)for(let z=Math.max(0,x-1);z<=Math.min(W-1,x+1);z++){const q=j*W+z;if(done[q]){r+=out[q*4];g+=out[q*4+1];b+=out[q*4+2];c++}}if(c){const m=1-al[i]/255;out[i*4]+=(r/c-out[i*4])*m;out[i*4+1]+=(g/c-out[i*4+1])*m;out[i*4+2]+=(b/c-out[i*4+2])*m;set.push(i)}else next.push(i)}for(const i of set)done[i]=1;ring=next}
+  for(let i=0;i<N;i++)out[i*4+3]=al[i];return out}
+if(typeof document==='undefined')onmessage=e=>{const m=e.data;let err='';try{
+  if(m.img){setup(m.img);if(m.mask&&m.mask.length===w*h)mask=Float32Array.from(m.mask,v=>v/255);else auto(m.power||30)}
+  else if(m.hint)brush(m.hint,m.smart);else if(m.mask)mask=Float32Array.from(m.mask,v=>v/255);else auto(m.power||30,m.next);
+  const out=finish(),u=Uint8Array.from(mask,v=>Math.round(v*255));let gone=0;for(const v of u)if(v<128)gone++;
+  postMessage({out,mask:u,w,h,W,H,plain,gone:gone/u.length},[out.buffer]);
+}catch(x){postMessage({err:String(x)})}};

@@ -122,8 +122,21 @@ void main(){
   if(eyeR>0.){col=lid(lid(col,q,eyes.xy),q,eyes.zw);
     vec2 h=vec2(0.,eyeR*1.45);col.rgb=mix(col.rgb,vec3(1.,.5,.58)*col.a,(bell(q,eyes.xy+h,eyeR*.8)+bell(q,eyes.zw+h,eyeR*.8))*joy*.34);}
   gl_FragColor=col;}`;
+// Вырезанный персонаж занимает весь холст, сколько бы пустого места ни было вокруг него на картинке
+const heroPic=h=>h.v===2&&h.cut!==false&&h.done||h.url;
+function heroFit(im,h){
+  const N=900,Z=(h.size||0)>110?1.6:1,c=document.createElement('canvas');c.width=c.height=N*Z;const g=c.getContext('2d'),W=im.naturalWidth,H=im.naturalHeight,q=Math.min(1,300/Math.max(W,H)),w=Math.max(1,Math.round(W*q)),hh=Math.max(1,Math.round(H*q));
+  const s=document.createElement('canvas');s.width=w;s.height=hh;const G=s.getContext('2d',{willReadFrequently:true});G.drawImage(im,0,0,w,hh);const a=G.getImageData(0,0,w,hh).data;s.width=s.height=0;
+  let l=w,r=0,t=hh,b=0,clear=0,el=0,er=0,et=0;for(let y=0;y<hh;y++)for(let x=0;x<w;x++){const v=a[(y*w+x)*4+3];if(v<20)clear++;if(v>40){if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>b)b=y;if(x<2)el++;if(x>w-3)er++;if(y<2)et++}}
+  const card=clear<w*hh*.02||r<=l||b<=t;if(card){l=t=0;r=w-1;b=hh-1}const bx=l/q,by=t/q,bw=Math.min(W-bx,(r-l+1)/q),bh=Math.min(H-by,(b-t+1)/q),k=Math.min((N-24)/bw,(N-16)/bh),dw=bw*k,dh=bh*k,x0=(N-dw)/2,y0=N-dh;
+  g.scale(Z,Z);g.imageSmoothingQuality='high';if(card){g.beginPath();g.roundRect(x0,y0,dw,dh+60,36);g.clip()}g.drawImage(im,bx,by,bw,bh,x0,y0,dw,dh);
+  if(!card){g.globalCompositeOperation='destination-out';const soft=(on,x1,y1,x2,y2)=>{if(!on)return;const e=g.createLinearGradient(x1,y1,x2,y2);e.addColorStop(0,'#000');e.addColorStop(1,'#0000');g.fillStyle=e;g.fillRect(x0-2,y0-2,dw+4,dh+4)},f=dw*.07; // край картинки обрезал персонажа: растворяем ровный срез
+    soft(el>hh*.08,x0,0,x0+f,0);soft(er>hh*.08,x0+dw,0,x0+dw-f,0);soft(et>w*.12,0,y0,0,y0+f);g.globalCompositeOperation='source-over'}
+  c.box=[x0,y0,x0+dw,N];c.cut=card?'none':h.own?'own':'done';
+  c.to=(x,y)=>[x0+(x*W-bx)*k,y0+(y*H-by)*k];c.from=(x,y)=>[((x-x0)/k+bx)/W,((y-y0)/k+by)/H];c.k=k/Math.min((N-24)/W,(N-16)/H);
+  const e=h.eyes;c.eyes=e&&e.length===4?[...c.to(e[0],e[1]),...c.to(e[2],e[3])]:null;c.eyeR=(h.eyeR||26)*c.k;return c}
 // Картинка → холст 900×900, персонаж стоит внизу по центру. Однотонный фон убираем заливкой от краёв
-function heroCanvas(im,h){
+function heroCanvas(im,h){if(h.v===2)return heroFit(im,h);
   const N=900,c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d',{willReadFrequently:true}),W=im.naturalWidth,H=im.naturalHeight,k=Math.min((N-24)/W,(N-16)/H),w=Math.max(1,Math.round(W*k)),hh=Math.max(1,Math.round(H*k)),x0=N-w>>1,y0=N-hh;
   g.imageSmoothingQuality='high';g.drawImage(im,x0,y0,w,hh);const D=g.getImageData(x0,y0,w,hh),a=D.data,n=w*hh;let clear=0,cut='own';
   for(let x=0;x<w;x++)if(a[x*4+3]<20)clear++;for(let y=0;y<hh;y++){if(a[y*w*4+3]<20)clear++;if(a[(y*w+w-1)*4+3]<20)clear++}
@@ -141,7 +154,7 @@ function heroCanvas(im,h){
   if(cut==='none'||cut==='hard'){g.globalCompositeOperation='destination-in';g.beginPath();g.roundRect(x0,y0,w,hh+60,36);g.fill();g.globalCompositeOperation='source-over'} // фон остался: аккуратная карточка
   let l=w,r=0,t=hh;for(let y=0;y<hh;y+=3)for(let x=0;x<w;x+=3)if(a[(y*w+x)*4+3]>40){if(x<l)l=x;if(x>r)r=x;if(y<t)t=y}
   if(r<=l){l=0;r=w;t=0}c.box=[x0+l,y0+t,x0+r+1,N];c.cut=cut;return c}
-const heroData=h=>({src:h.url,alt:'Свой персонаж',fs:OWN_FS,hero:h,say:['Приветик! Куда пойдём?','Мне тут нравится!','Хорошо, что ты меня сюда позвал.','Поставим музыку?','Отличный денёк, правда?']});
+const heroData=h=>({src:heroPic(h),alt:'Свой персонаж',fs:OWN_FS,hero:h,say:['Приветик! Куда пойдём?','Мне тут нравится!','Хорошо, что ты меня сюда позвал.','Поставим музыку?','Отличный денёк, правда?']});
 // Общий ритм страницы: девочка и лепестки рисуются в одном кадре, а между кадрами браузер спит, даже если монитор на 280 Гц
 function makeTick(fps){
   const J=new Set;let raf=0,tm=0,next=0,on=true;
@@ -160,12 +173,12 @@ function liveGirl(box,opt){
   const U={};for(const n of['t','shut','joy','ear','live','look','box','eyes','eyeR'])U[n]=g.getUniformLocation(P,n);
   let ready=false,last=0,time=0,shut=0,joy=0,ear=0,shutTo=0,joyTo=0,lx=0,ly=0,tx=0,ty=0,on=true,dead=false;
   let info=null;const near=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-dt*k));
-  function size(){const r=c.clientWidth*Math.min(devicePixelRatio||1,2),n=Math.max(64,Math.min(1200,Math.round(r)));if(n!==c.width){c.width=c.height=n;g.viewport(0,0,n,n)}}
+  function size(){const r=c.clientWidth*Math.min(devicePixelRatio||1,2),n=Math.max(64,Math.min(A.hero&&A.hero.size>110?1600:1200,Math.round(r)));if(n!==c.width){c.width=c.height=n;g.viewport(0,0,n,n)}}
   function draw(){g.uniform1f(U.t,time);g.uniform1f(U.shut,shut);g.uniform1f(U.joy,joy);g.uniform1f(U.ear,ear);g.uniform1f(U.live,1);g.uniform2f(U.look,lx,ly);g.drawArrays(g.TRIANGLES,0,3)}
   function frame(t){if(dead||!ready)return;
     const dt=Math.min(.06,(t-last)/1000||0);last=t;if(opt.live())time+=dt;shut=near(shut,shutTo,shutTo?38:22,dt);joy=near(joy,joyTo,16,dt);lx=near(lx,tx,5,dt);ly=near(ly,ty,5,dt);ear=Math.max(0,ear-dt*3.2);
     const e=ear;ear=Math.sin(ear*Math.PI)*(ear>0);draw();ear=e}
-  const im=new Image;im.onload=()=>{if(dead)return;try{const pic=A.hero?heroCanvas(im,A.hero):im;if(A.hero){info={box:pic.box,cut:pic.cut};g.uniform4f(U.box,...pic.box);const e=A.hero.eyes,ok=e&&e.length===4;g.uniform4f(U.eyes,...(ok?e:[0,0,0,0]));g.uniform1f(U.eyeR,ok?A.hero.eyeR||26:0);if(opt.info)opt.info(info)}g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);g.bindTexture(g.TEXTURE_2D,g.createTexture());for(const[k,v]of[[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE],[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR]])g.texParameteri(g.TEXTURE_2D,k,v);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,pic);if(pic!==im)pic.width=pic.height=0;ready=true;size();draw();im.onload=im.onerror=null;im.src='data:,'}catch{dead=true;opt.tick.remove(frame);still()}};im.onerror=still;if(A.hero)im.crossOrigin='anonymous';im.src=A.src;
+  const im=new Image;im.onload=()=>{if(dead)return;try{const pic=A.hero?heroCanvas(im,A.hero):im;if(A.hero){info={box:pic.box,cut:pic.cut};g.uniform4f(U.box,...pic.box);const e=pic.eyes!==undefined?pic.eyes:A.hero.eyes,ok=e&&e.length===4;g.uniform4f(U.eyes,...(ok?e:[0,0,0,0]));g.uniform1f(U.eyeR,ok?pic.eyeR||A.hero.eyeR||26:0);if(opt.info)opt.info(info)}g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);g.bindTexture(g.TEXTURE_2D,g.createTexture());for(const[k,v]of[[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE],[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR]])g.texParameteri(g.TEXTURE_2D,k,v);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,pic);if(pic!==im)pic.width=pic.height=0;ready=true;size();draw();im.onload=im.onerror=null;im.src='data:,'}catch{dead=true;opt.tick.remove(frame);still()}};im.onerror=still;if(A.hero)im.crossOrigin='anonymous';im.src=A.src;
   const ro=new ResizeObserver(()=>{size();if(ready)draw()});ro.observe(c);c.addEventListener('webglcontextlost',()=>{if(!dead){dead=true;opt.tick.remove(frame);still()}});
   opt.tick.add(frame);
   return{kind:opt.kind,key:opt.key,say:A.say,look(x,y){tx=x;ty=y},blink(){shutTo=1;setTimeout(()=>shutTo=0,120);if(Math.random()<.35)ear=1},joy(v){joyTo=v?1:0;if(v)ear=1},
