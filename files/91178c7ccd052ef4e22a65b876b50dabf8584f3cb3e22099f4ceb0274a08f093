@@ -1,0 +1,13 @@
+// Общие цвета и значки стартовой страницы и плеера. Из четырёх цветов темы выводятся остальные, чтобы текст всегда читался.
+const _mix=(a,b,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-k)+parseInt(b.substr(i,2),16)*k).toString(16).padStart(2,'0')).join('');
+const _lum=c=>[1,3,5].reduce((s,i,n)=>{const v=parseInt(c.substr(i,2),16)/255;return s+[.2126,.7152,.0722][n]*(v<=.03928?v/12.92:((v+.055)/1.055)**2.4)},0);
+const _con=(a,b)=>{const x=_lum(a),y=_lum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+function tint(c){
+  const hex=v=>/^#[0-9a-f]{6}$/i.test(v)?v:'#808080',f=hex(c.frame),p=hex(c.panel),t=hex(c.text),a=hex(c.accent),dark=_lum(p)<.18,deep=dark?f:t;
+  let strong=a;for(let i=0;i<8&&_con(strong,p)<4.5;i++)strong=_mix(strong,t,.18);
+  const v={frame:f,panel:p,text:t,accent:a,strong,on:_con(a,'#ffffff')>=_con(a,deep)?'#ffffff':deep,ink:_mix(p,t,dark?.34:.88),field:dark?_mix(p,f,.62):_mix(p,'#ffffff',.75),line:_mix(p,t,dark?.2:.16),soft:_mix(p,t,.74),wash:_mix(p,a,dark?.2:.13)};
+  for(const k in v)document.documentElement.style.setProperty('--'+k,v[k]);document.documentElement.style.colorScheme=dark?'dark':'light';return dark}
+const IC={done:'<path d="M6 12.5L10.5 17L18.5 8"/>',win:'<rect x="4" y="5.5" width="16" height="13" rx="3"/><path d="M4 9.5H20"/>',play:'<path d="M8.5 6L18 12L8.5 18Z" fill="currentColor"/>',pause:'<path d="M9 7V17M15 7V17"/>',prev:'<path d="M17.5 6.5L9 12L17.5 17.5ZM6.5 7V17" fill="currentColor"/>',next:'<path d="M6.5 6.5L15 12L6.5 17.5ZM17.5 7V17" fill="currentColor"/>',
+ sound:'<path d="M4 10H7.5L11.5 6.5V17.5L7.5 14H4ZM15 9C16.8 10.6 16.8 13.4 15 15M17.8 6.6C21 9.6 21 14.4 17.8 17.4"/>',mute:'<path d="M4 10H7.5L11.5 6.5V17.5L7.5 14H4ZM15.5 9.5L20.5 14.5M20.5 9.5L15.5 14.5"/>',
+ x:'<path d="M7 7L17 17M17 7L7 17"/>',plus:'<path d="M12 5.5V18.5M5.5 12H18.5"/>',down:'<path d="M6 9.5L12 15.5L18 9.5"/>',off:'<path d="M12 4.5V11.5M7.6 7.2C2.6 12 6 19.5 12 19.5S21.4 12 16.4 7.2"/>',find:'<circle cx="10.5" cy="10.5" r="5.7"/><path d="M14.8 14.8L19.5 19.5"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;

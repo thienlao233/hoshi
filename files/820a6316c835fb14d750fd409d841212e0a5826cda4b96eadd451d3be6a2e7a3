@@ -1,0 +1,131 @@
+// Живые Хоши: одна картинка, которую оживляет шейдер. Он чуть сдвигает точки рисунка: дыхание, пряди, поворот головы, взгляд, веки.
+const SNOW_FS=`precision highp float;varying vec2 v;uniform sampler2D tex;uniform float t,shut,joy,ear,live;uniform vec2 look;
+float bell(vec2 p,vec2 c,vec2 r){vec2 d=(p-c)/r;return exp(-dot(d,d));}
+float lineX(float y,vec4 a,vec4 b){ // ось пряди: четыре точки x на высотах b
+  return y<b.y?mix(a.x,a.y,clamp((y-b.x)/(b.y-b.x),0.,1.)):y<b.z?mix(a.y,a.z,(y-b.y)/(b.z-b.y)):mix(a.z,a.w,clamp((y-b.z)/(b.w-b.z),0.,1.));}
+vec2 bend(vec2 p){
+  vec2 d=vec2(0.);
+  float head=1.-smoothstep(360.,540.,p.y),br=sin(t*1.35);
+  d.y+=(br*1.7-.4)*(1.-smoothstep(560.,736.,p.y));                     // вдох
+  d.x+=br*1.5*(p.x-330.)/300.*smoothstep(400.,520.,p.y)*(1.-smoothstep(640.,736.,p.y));
+  d+=head*vec2(look.x*5.+sin(t*.62)*2.2*(1.-p.y/560.),look.y*3.);      // голова
+  d+=bell(p,vec2(322.,285.),vec2(125.,95.))*look*vec2(3.2,2.4);        // лицо ближе, чем капюшон: появляется объём
+  float a=smoothstep(330.,640.,p.y);a*=a;
+  float lx=lineX(p.y,vec4(190.,140.,117.,136.),vec4(330.,470.,570.,640.)),rx=lineX(p.y,vec4(452.,428.,372.,378.),vec4(330.,450.,570.,650.));
+  float l=exp(-pow((p.x-lx)/44.,2.)),r=exp(-pow((p.x-rx)/52.,2.));
+  d.x+=l*a*(sin(t*1.15-p.y*.011)*7.5-look.x*3.)+r*a*(sin(t*1.02-p.y*.010+.9)*8.-look.x*3.); // пряди
+  d.y+=(l*sin(t*1.15+.8)+r*sin(t*1.02+1.7))*a*2.2;
+  float k=smoothstep(545.,630.,p.y);d.x+=bell(p,vec2(322.,605.),vec2(24.,48.))*k*sin(t*1.7)*3.5;  // кисточка
+  d.x+=smoothstep(480.,700.,p.y)*smoothstep(430.,640.,p.x)*sin(t*1.2-p.x*.012)*2.4;               // край накидки
+  d+=ear*(bell(p,vec2(238.,22.),vec2(46.,44.))*vec2(-3.,5.)+bell(p,vec2(546.,24.),vec2(46.,48.))*vec2(3.,5.)); // ушки
+  return d*live;}
+vec4 eye(vec2 p,vec4 c,vec2 e,vec4 col,vec4 skin){ // c: центр x, полуширина, верх, низ; e: насколько опускаются внешний и внутренний край
+  float u=(p.x-c.x)/c.y;if(abs(u)>1.)return col;
+  float q=u*u,top=c.z+(u<0.?e.x:e.y)*q,bot=c.w-7.*q,mid=mix(c.z,c.w,.62)-9.+15.*q;
+  float lid=mix(mix(top,bot,shut),mid,joy),d=lid-top,side=1.-smoothstep(.965,1.,abs(u)),th=mix(5.6,4.8,joy)*(1.-q*q*.72);
+  if(d<.4)return col;
+  float in1=smoothstep(top-8.,top-6.,p.y)*(1.-smoothstep(bot+3.,bot+8.,p.y));
+  vec4 o=col;
+  float lower=max(joy,smoothstep(.8,1.,shut));
+  o=mix(skin,mix(col,skin,lower),smoothstep(lid-.7,lid+.7,p.y));
+  o=mix(o,vec4(.43,.19,.25,1.),smoothstep(th*.5+.8,th*.5-.8,abs(p.y-lid)));   // ресницы: гладкая линия, тоньше к краям
+  return mix(col,o,in1*side*smoothstep(.4,2.,d));}
+void main(){
+  vec2 p=v*736.,q=p-bend(p);
+  // взгляд: радужка сдвигается внутри глаза
+  float m=bell(q,vec2(262.,290.),vec2(22.,27.))+bell(q,vec2(390.,295.),vec2(22.,27.));
+  vec2 s=q-look*vec2(4.6,2.6)*m*(1.-max(shut,joy));
+  vec4 col=texture2D(tex,s/736.);
+  if(s.x<0.||s.x>736.||s.y<0.)col=vec4(0.);
+  if(shut+joy>.01){vec4 skin=mix(vec4(.976,.910,.906,1.),vec4(.984,.902,.890,1.),smoothstep(290.,325.,q.y));
+    col=eye(q,vec4(253.,35.,252.,319.),vec2(34.,17.),col,skin);col=eye(q,vec4(398.5,36.,255.,322.),vec2(15.,32.),col,skin);}
+  float blush=(bell(q,vec2(246.,340.),vec2(27.,13.))+bell(q,vec2(396.,344.),vec2(27.,13.)))*joy*.42*step(.99,col.a);
+  col.rgb=mix(col.rgb,vec3(1.,.55,.62),blush);
+  gl_FragColor=col;}`;
+const CAT_FS=`precision highp float;varying vec2 v;uniform sampler2D tex;uniform float t,shut,joy,ear,live;uniform vec2 look;
+float bell(vec2 p,vec2 c,vec2 r){vec2 d=(p-c)/r;return exp(-dot(d,d));}
+vec2 bend(vec2 p){
+  vec2 d=vec2(0.);
+  float br=sin(t*1.3),head=1.-smoothstep(470.,640.,p.y);
+  float cat=bell(p,vec2(445.,520.),vec2(120.,110.));
+  // вдох: плечи и котик приподнимаются
+  d.y+=(br*2.-.5)*(1.-smoothstep(640.,900.,p.y));
+  d.x+=br*1.6*(p.x-450.)/220.*bell(p,vec2(450.,690.),vec2(260.,120.));
+  // голова наклоняется вокруг шеи и тянется к курсору, при радости сильнее прижимается к котику
+  float a=(sin(t*.55)*.010+look.x*.013+joy*sin(t*5.)*.012)*head;vec2 q=p-vec2(450.,560.);
+  d+=vec2(-q.y,q.x)*a+head*vec2(look.x*4.,look.y*3.+joy*4.);
+  d+=bell(p,vec2(440.,390.),vec2(170.,120.))*look*vec2(3.4,2.6);
+  // пряди: волна бежит сверху вниз, концы качаются сильнее
+  float dn=smoothstep(500.,860.,p.y),l=1.-smoothstep(235.,330.,p.x),r=smoothstep(640.,700.,p.x);
+  float far=smoothstep(200.,60.,p.x)+smoothstep(740.,850.,p.x);
+  d.x+=dn*(l*sin(t*1.05-p.y*.0085)+r*sin(t*.95-p.y*.0085+.8))*(9.+far*7.)-dn*(l+r)*look.x*5.;
+  d.y+=dn*(l*sin(t*1.05+.9)+r*sin(t*.95+1.9))*(1.5+far*3.)*(1.-smoothstep(820.,900.,p.y));
+  float side=(1.-smoothstep(190.,250.,p.x))*smoothstep(260.,400.,p.y)*(1.-smoothstep(470.,560.,p.y));d.x+=side*sin(t*1.5-p.y*.012)*3.5;
+  // хохолок
+  float w=smoothstep(232.,150.,p.x)*bell(p,vec2(175.,208.),vec2(70.,34.));d.y+=w*(sin(t*2.1)*6.+joy*sin(t*11.)*5.);
+  // бантики
+  d.y+=(bell(p,vec2(257.,565.),vec2(26.,24.))*sin(t*1.4+.5)+bell(p,vec2(690.,535.),vec2(34.,28.))*sin(t*1.4+1.6))*1.8;
+  // подол
+  d.x+=smoothstep(740.,900.,p.y)*(1.-smoothstep(250.,330.,abs(p.x-430.)))*sin(t*1.1-p.x*.010)*3.;
+  // котик: сопит, хвост ходит туда-сюда, ушки дёргаются
+  d.y+=cat*sin(t*1.9)*1.5;
+  d.y+=joy*cat*sin(t*17.)*.7;
+  float tl=smoothstep(500.,350.,p.x)*bell(p,vec2(400.,826.),vec2(95.,52.));
+  d+=tl*vec2(sin(t*1.6+.6)*3.,sin(t*1.6)*(11.+joy*5.));
+  float tm=bell(p,vec2(478.,790.),vec2(38.,48.));d.x+=tm*sin(t*1.6)*3.5;
+  d+=ear*(bell(p,vec2(366.,456.),vec2(26.,30.))*vec2(-5.,4.)+bell(p,vec2(488.,430.),vec2(26.,30.))*vec2(4.,5.));
+  return d*live;}
+float squint(vec2 p,vec2 a,vec2 b,float arch){ // глаз-дужка: пиксели стягиваются к его средней линии
+  vec2 m=(a+b)*.5;float u=(p.x-m.x)/(b.x-a.x)*2.,y=mix(a.y,b.y,u*.5+.5)-arch*(1.-u*u),e=p.y-y;
+  float s=(1.-smoothstep(1.,1.35,abs(u)))*exp(-pow(e/15.,2.));return e*s*max(shut,joy)*2.1;}
+float lash(vec2 p,vec2 a,vec2 b,float arch){
+  vec2 m=(a+b)*.5;float u=(p.x-m.x)/(b.x-a.x)*2.,e=p.y-mix(a.y,b.y,u*.5+.5)+arch*(1.-u*u),w=2.5*(1.-.6*u*u);
+  return smoothstep(w+.8,w-.8,abs(e))*(1.-smoothstep(.92,1.02,abs(u)))*smoothstep(.45,.95,max(shut,joy));}
+float arc(vec2 p,vec2 c,float w){float u=(p.x-c.x)/w;return -(1.-min(1.,u*u))*7.*joy*bell(p,c+vec2(0.,-3.),vec2(w*1.25,13.));} // ^ ^ у котика
+void main(){
+  vec2 p=v*900.,q=p-bend(p),s=q;
+  s.y+=squint(q,vec2(320.,416.),vec2(382.,388.),5.)+squint(q,vec2(491.,370.),vec2(573.,380.),8.);
+  s.y-=arc(q,vec2(402.,533.),19.)+arc(q,vec2(475.,519.),19.);
+  vec4 col=texture2D(tex,s/900.);
+  if(s.x<0.||s.x>900.||s.y<0.)col=vec4(0.);
+  col=mix(col,vec4(.36,.17,.21,1.),max(lash(q,vec2(320.,416.),vec2(382.,388.),5.),lash(q,vec2(491.,370.),vec2(573.,380.),8.)));
+  // румянец дышит вместе с ней и разгорается, когда её гладят
+  float pink=step(.75,col.g)*step(.99,col.a),b=(bell(q,vec2(350.,436.),vec2(36.,18.))+bell(q,vec2(541.,414.),vec2(46.,26.)))*pink;
+  col.rgb=mix(col.rgb,vec3(1.,.52,.60),b*(joy*.42+.07+.05*sin(t*1.3)));
+  // блик бежит по волосам
+  float hair=step(.985,col.a)*smoothstep(.05,.10,col.r-col.g)*step(.8,col.r)*(1.-smoothstep(300.,420.,q.y)),x=q.x+q.y*.45-mod(t*150.,2600.)+300.;
+  col.rgb+=hair*exp(-x*x/3800.)*.075*live;
+  gl_FragColor=col;}`;
+// живые картинки: файл, сторона в точках, шейдер, подпись и фразы
+const LIVE={snow:{src:'snowgirl.webp',alt:'Хоши в белом капюшоне',fs:SNOW_FS,scene:'forest',effect:'snow',say:['Приветик! Куда пойдём?','Снежинки такие красивые…','В этом капюшоне совсем не холодно.','Погреемся чаем с моти?','Шарф закрывает улыбку, но она там есть!']},
+ cat:{src:'catgirl.webp',alt:'Хоши обнимает серого котика',fs:CAT_FS,scene:'park',effect:'petals',say:['Он такой тёплый…','Тсс, котик спит.','Слышишь? Мурчит!','Ещё пять минуточек обнимашек.','Погладь его за ушком!','Сегодня отличный день для прогулки.']}};
+// Общий ритм страницы: девочка и лепестки рисуются в одном кадре, а между кадрами браузер спит, даже если монитор на 280 Гц
+function makeTick(fps){
+  const J=new Set;let raf=0,tm=0,next=0,on=true;
+  const plan=()=>{if(raf||tm||!on||!J.size)return;const w=next-performance.now()-3.5;if(w>2)tm=setTimeout(()=>{tm=0;raf=requestAnimationFrame(go)},w);else raf=requestAnimationFrame(go)};
+  const go=t=>{raf=0;if(t>=next-2){const want=1000/fps();next=t-next>want?t+want:next+want;for(const j of[...J])j(t)}plan()};
+  return{add(j){J.add(j);plan()},remove(j){J.delete(j)},run(v){on=v;if(!v){cancelAnimationFrame(raf);clearTimeout(tm);raf=tm=0}else plan()}}}
+function liveGirl(box,opt){
+  const A=LIVE[opt.kind];
+  const c=document.createElement('canvas');c.setAttribute('role','img');c.setAttribute('aria-label',A.alt);box.append(c);
+  const still=()=>{const i=new Image;i.src=A.src;i.alt=A.alt;c.replaceWith(i)};
+  const g=c.getContext('webgl',{alpha:true,antialias:false,depth:false,stencil:false,powerPreference:'low-power'});if(!g){still();return null}
+  const sh=(k,s)=>{const x=g.createShader(k);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))console.error(g.getShaderInfoLog(x));return x},P=g.createProgram();
+  g.attachShader(P,sh(g.VERTEX_SHADER,'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}'));g.attachShader(P,sh(g.FRAGMENT_SHADER,A.fs));g.linkProgram(P);
+  if(!g.getProgramParameter(P,g.LINK_STATUS)){still();return null}
+  g.useProgram(P);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.bindAttribLocation(P,0,'a');g.vertexAttribPointer(g.getAttribLocation(P,'a'),2,g.FLOAT,false,0,0);
+  const U={};for(const n of['t','shut','joy','ear','live','look'])U[n]=g.getUniformLocation(P,n);
+  let ready=false,last=0,time=0,shut=0,joy=0,ear=0,shutTo=0,joyTo=0,lx=0,ly=0,tx=0,ty=0,on=true,dead=false;
+  const near=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-dt*k));
+  function size(){const r=c.clientWidth*Math.min(devicePixelRatio||1,2),n=Math.max(64,Math.min(1200,Math.round(r)));if(n!==c.width){c.width=c.height=n;g.viewport(0,0,n,n)}}
+  function draw(){g.uniform1f(U.t,time);g.uniform1f(U.shut,shut);g.uniform1f(U.joy,joy);g.uniform1f(U.ear,ear);g.uniform1f(U.live,1);g.uniform2f(U.look,lx,ly);g.drawArrays(g.TRIANGLES,0,3)}
+  function frame(t){if(dead||!ready)return;
+    const dt=Math.min(.06,(t-last)/1000||0);last=t;if(opt.live())time+=dt;shut=near(shut,shutTo,shutTo?38:22,dt);joy=near(joy,joyTo,16,dt);lx=near(lx,tx,5,dt);ly=near(ly,ty,5,dt);ear=Math.max(0,ear-dt*3.2);
+    const e=ear;ear=Math.sin(ear*Math.PI)*(ear>0);draw();ear=e}
+  const im=new Image;im.onload=()=>{if(dead)return;try{g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);g.bindTexture(g.TEXTURE_2D,g.createTexture());for(const[k,v]of[[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE],[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR]])g.texParameteri(g.TEXTURE_2D,k,v);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,im);ready=true;size();draw();im.onload=im.onerror=null;im.src='data:,'}catch{dead=true;opt.tick.remove(frame);still()}};im.onerror=still;im.src=A.src;
+  const ro=new ResizeObserver(()=>{size();if(ready)draw()});ro.observe(c);c.addEventListener('webglcontextlost',()=>{if(!dead){dead=true;opt.tick.remove(frame);still()}});
+  opt.tick.add(frame);
+  return{kind:opt.kind,look(x,y){tx=x;ty=y},blink(){shutTo=1;setTimeout(()=>shutTo=0,120);if(Math.random()<.35)ear=1},joy(v){joyTo=v?1:0;if(v)ear=1},
+    run(v){if(v===on)return;on=v;last=0;v?opt.tick.add(frame):opt.tick.remove(frame)},
+    set(o){({time=time,shut=shut,joy=joy,lx=lx,ly=ly,ear=ear}=o);shutTo=shut;joyTo=joy;tx=lx;ty=ly;draw()},
+    stop(){if(dead)return;dead=true;opt.tick.remove(frame);ro.disconnect();const x=g.getExtension('WEBGL_lose_context');if(x)x.loseContext();c.remove()}}}
