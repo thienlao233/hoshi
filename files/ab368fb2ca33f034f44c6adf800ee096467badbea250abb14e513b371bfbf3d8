@@ -61,12 +61,15 @@ const now=()=>d.tracks[d.index], save=()=>post({type:'save',data:d}), whole=t=>t
 const raw=m=>frame&&frame.contentWindow&&frame.contentWindow.postMessage(m,SV[cur].o[0]);
 const yt=(func,...args)=>raw(JSON.stringify({event:'command',func,args})), sc=(method,value)=>raw(JSON.stringify({method,value}));
 const say=t=>$('msg').textContent=t||'';
-const state=()=>{const t=now();$('title').textContent=$('title').title=t?t.title:'Список пуст';$('sub').textContent=t?(t.by?t.by+', ':'')+SV[t.s].n:'';cover(t);$('play').innerHTML=ic(playing?'pause':'play');$('play').title=playing?'Пауза':'Играть';post({type:'state',playing,title:t?t.title:''});lyrics()};
+const state=()=>{const t=now();$('title').textContent=$('title').title=t?t.title:'Список пуст';$('sub').textContent=t?(t.by?t.by+', ':'')+SV[t.s].n:'';cover(t);$('play').innerHTML=ic(playing?'pause':'play');$('play').title=playing?'Пауза':'Играть';post({type:'state',playing,title:t?t.title:''});lyrics();share()};
+// что играет — для статуса в Discord; шлём, только когда сменилась песня, пауза или место в ней
+let shared='';function share(){const t=now(),timed=at0!=null&&len>0,o={type:'now',playing:!!(playing&&t),title:t?t.title:'',by:t&&t.by||'',service:t?SV[t.s].n:'',art:t&&t.s==='yt'?`https://i.ytimg.com/vi/${t.id}/hqdefault.jpg`:'',at:timed?at0+(playing?(performance.now()-atT)/1000:0):-1,len:timed?len:0},k=o.playing?[o.title,o.by,o.len|0,timed?Math.round((Date.now()/1000-o.at)/4):''].join('|'):'';
+  const p=shared.split('|'),q=k.split('|'),near=p.length===q.length&&k&&p.slice(0,-1).join()===q.slice(0,-1).join()&&Math.abs(p[p.length-1]-q[q.length-1])<=1;if(k===shared||near)return;shared=k;post(o)}
 let art=null;function cover(t){const k=t?t.s+t.id:'';if(k===art)return;art=k;const c=$('cover');c.textContent=t&&t.s!=='yt'?SV[t.s].a:t?'':'音';c.style.backgroundImage=t&&t.s==='yt'?`url(https://i.ytimg.com/vi/${t.id}/default.jpg)`:''}
 // Окно сервиса спрятано: играет только музыка. Показываем, если попросили или без него не обойтись
 function service(on){document.body.classList.toggle('svc',on);$('svc').setAttribute('aria-pressed',on);if(cur==='yt')raw({hoshi:'show',value:on})}
 let len=0,drag=false,shownAt=-1;const mmss=x=>{x=Math.max(0,x|0);const h=x/3600|0,m=(x/60|0)%60,s=String(x%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+s:m+':'+s};
-function time(at,total){if(at!=null){at0=at;atT=performance.now()}if(total>0&&total!==len){len=total;$('pos').max=Math.floor(total);$('t1').textContent=mmss(total);$('seek').hidden=false}if(at==null||drag||document.hidden||(at|0)===shownAt||!len)return;shownAt=at|0;$('pos').value=shownAt;$('t0').textContent=mmss(at);$('pos').style.setProperty('--v',at/len*100+'%')}
+function time(at,total){if(at!=null){at0=at;atT=performance.now()}if(total>0&&total!==len){len=total;$('pos').max=Math.floor(total);$('t1').textContent=mmss(total);$('seek').hidden=false}if(at!=null)share();if(at==null||drag||document.hidden||(at|0)===shownAt||!len)return;shownAt=at|0;$('pos').value=shownAt;$('t0').textContent=mmss(at);$('pos').style.setProperty('--v',at/len*100+'%')}
 function noTime(){at0=null;len=0;shownAt=-1;$('seek').hidden=true}
 function setPlaying(p){if(p){clearTimeout(wait);clearTimeout(next);errors=0;say()}if(p!==playing){playing=p;if(p)push();state()}}
 function push(){const v=muted?0:d.volume;if(cur==='yt')yt('setVolume',v);else if(cur==='sc')sc('setVolume',v);else raw({hoshi:'cmd',cmd:'volume',value:v})}
