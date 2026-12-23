@@ -10,9 +10,15 @@
   document.addEventListener('DOMContentLoaded',paint);
   const small=()=>{try{const t=Date.now(),v=JSON.stringify({data:JSON.stringify({quality:144,previousQuality:144}),expiration:t+2592e6,creation:t});localStorage.setItem('yt-player-quality',v);sessionStorage.setItem('yt-player-quality',v)}catch{}};
   const cut=v=>{const t=v.videoTracks;if(t)for(let i=0;i<t.length;i++)if(t[i].selected!==show)t[i].selected=show};
+  // Музыке хватает самого мелкого видео. В окошке плеера берём среднее, на весь экран — хорошее
+  const quality=()=>{if(show)try{localStorage.removeItem('yt-player-quality');sessionStorage.removeItem('yt-player-quality')}catch{}else small(); // сохранённое «144» иначе перебивает просьбу
+    const p=document.getElementById('movie_player'),q=!show?'tiny':document.fullscreenElement?(screen.height*devicePixelRatio>1300?'hd1440':'hd1080'):'large';if(p&&p.setPlaybackQualityRange)try{p.setPlaybackQualityRange(q,q)}catch{}};
+  document.addEventListener('fullscreenchange',quality);
+  // Нажатие в плеере передаёт сюда право открыть полный экран
+  const full=()=>{const p=document.getElementById('movie_player')||document.documentElement;if(!document.fullscreenElement)p.requestFullscreen().catch(()=>{})};
   small();
-  for(const n of['loadeddata','playing','seeked'])document.addEventListener(n,e=>{if(e.target.tagName==='VIDEO')cut(e.target)},true);
-  addEventListener('message',e=>{if(e.origin==='https://hoshi.example'&&e.data&&e.data.hoshi==='show'){show=!!e.data.value;paint();document.querySelectorAll('video').forEach(cut)}});
+  for(const n of['loadeddata','playing','seeked'])document.addEventListener(n,e=>{if(e.target.tagName==='VIDEO'){cut(e.target);if(n==='loadeddata'&&show)quality()}},true);
+  addEventListener('message',e=>{if(e.origin==='https://hoshi.example'&&e.data&&e.data.hoshi==='show'){show=!!e.data.value;paint();document.querySelectorAll('video').forEach(cut);quality();if(show&&e.data.full)full()}});
 })();
 // Эквалайзер и ночной режим для YouTube и SoundCloud. Пока всё ровно, к звуку не прикасаемся.
 // У Spotify и Яндекса не включаем: их защищённый звук после такой обработки может пропасть совсем.
