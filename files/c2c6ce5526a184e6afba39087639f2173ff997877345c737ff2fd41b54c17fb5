@@ -1,0 +1,77 @@
+// YouTube внутри плеера: нужна только музыка. Берём самое мелкое видео и выключаем видеодорожку, чтобы её не декодировать.
+(()=>{
+  if(window===window.top||location.hostname!=='www.youtube.com')return;
+  let show=false;
+  // Без H.264 и AV1 мелкое видео идёт через лёгкий программный декодер, и видеокарта не занимает под него память
+  if(location.hash!=='#any')for(const o of[window.MediaSource,window.ManagedMediaSource])if(o&&o.isTypeSupported){const can=o.isTypeSupported.bind(o);o.isTypeSupported=t=>!/avc1|av01/i.test(t)&&can(t)}
+  // Пока окно сервиса спрятано, страницу не рисуем вообще
+  const css=new CSSStyleSheet;css.replaceSync('html:not(.hoshi-show) body>*{display:none!important}');
+  const paint=()=>{if(document.adoptedStyleSheets.indexOf(css)<0)document.adoptedStyleSheets=[...document.adoptedStyleSheets,css];if(document.documentElement)document.documentElement.classList.toggle('hoshi-show',show)};
+  document.addEventListener('DOMContentLoaded',paint);
+  const small=()=>{try{const t=Date.now(),v=JSON.stringify({data:JSON.stringify({quality:144,previousQuality:144}),expiration:t+2592e6,creation:t});localStorage.setItem('yt-player-quality',v);sessionStorage.setItem('yt-player-quality',v)}catch{}};
+  const cut=v=>{const t=v.videoTracks;if(t)for(let i=0;i<t.length;i++)if(t[i].selected!==show)t[i].selected=show};
+  small();
+  for(const n of['loadeddata','playing','seeked'])document.addEventListener(n,e=>{if(e.target.tagName==='VIDEO')cut(e.target)},true);
+  addEventListener('message',e=>{if(e.origin==='https://hoshi.example'&&e.data&&e.data.hoshi==='show'){show=!!e.data.value;paint();document.querySelectorAll('video').forEach(cut)}});
+})();
+// Эквалайзер и ночной режим для YouTube и SoundCloud. Пока всё ровно, к звуку не прикасаемся.
+// У Spotify и Яндекса не включаем: их защищённый звук после такой обработки может пропасть совсем.
+(()=>{
+  if(window===window.top||!/^(www\.youtube\.com|w\.soundcloud\.com)$/.test(location.hostname)||!window.AudioContext)return;
+  const F=[60,170,400,1000,3500,10000],A=window.AudioContext,connect=AudioNode.prototype.connect,cutoff=AudioNode.prototype.disconnect,make=A.prototype.createMediaElementSource,
+    taken=new WeakSet,mine=new WeakSet,chains=new Map,outs=new Set,els=new Set;
+  let g=F.map(()=>0),night=false;
+  const active=()=>night||g.some(x=>x);
+  // Звук -> выравнивание по громкости -> полосы -> ночной режим -> ограничитель -> колонки
+  function chain(ctx,el){
+    const c={ctx,el,in:ctx.createGain(),pre:ctx.createGain(),b:F.map((f,i)=>{const n=ctx.createBiquadFilter();n.type=i===0?'lowshelf':i===F.length-1?'highshelf':'peaking';n.frequency.value=i===0?95:i===F.length-1?8000:f;n.Q.value=.9;return n}),night:ctx.createDynamicsCompressor(),top:ctx.createDynamicsCompressor(),out:ctx.createGain()};
+    const set=(n,o)=>{for(const k in o)n[k].value=o[k]};set(c.night,{threshold:-38,knee:18,ratio:7,attack:.004,release:.3});set(c.top,{threshold:-2,knee:0,ratio:20,attack:.002,release:.12});
+    mine.add(c.out);connect.call(c.out,ctx.destination);chains.set(ctx,c);tune(c,true);return c}
+  function tune(c,first){
+    const t=c.ctx.currentTime,to=(p,v)=>first?p.value=v:p.setTargetAtTime(v,t,.03),on=active(),v=c.el?Math.max(.04,c.el.volume):1,peak=Math.max(0,...g);
+    to(c.pre.gain,on?10**(-peak*.55/20)/v:1);to(c.out.gain,on?v*(night?.8:1):1);c.b.forEach((n,i)=>to(n.gain,g[i]));
+    const w=on?(night?2:1):0;if(c.w===w)return;c.w=w;for(const n of[c.in,c.pre,...c.b,c.night,c.top])cutoff.call(n);
+    const row=w?[c.in,c.pre,...c.b,...(night?[c.night]:[]),c.top,c.out]:[c.in,c.out];for(let i=1;i<row.length;i++)connect.call(row[i-1],row[i])}
+  // Страница сама выводит звук через Web Audio (так делает SoundCloud): вклиниваемся перед колонками
+  const reroute=n=>{const c=chains.get(n.context)||chain(n.context,null);try{cutoff.call(n,n.context.destination)}catch{}connect.call(n,c.in)};
+  AudioNode.prototype.connect=function(to,...r){
+    if(!(to instanceof AudioDestinationNode)||mine.has(this)||this.context instanceof OfflineAudioContext)return connect.call(this,to,...r);
+    outs.add(this);const x=connect.call(this,to,...r);if(active())reroute(this);return x};
+  AudioNode.prototype.disconnect=function(...a){if(!a.length||a[0] instanceof AudioDestinationNode){outs.delete(this);const c=chains.get(this.context);if(c&&a.length)try{cutoff.call(this,c.in)}catch{}if(c&&a.length)try{return cutoff.apply(this,a)}catch{return}}return cutoff.apply(this,a)};
+  A.prototype.createMediaElementSource=function(e){taken.add(e);return make.call(this,e)};
+  const N=window.MediaElementAudioSourceNode;if(N)window.MediaElementAudioSourceNode=new Proxy(N,{construct(t,a){if(a[1]&&a[1].mediaElement)taken.add(a[1].mediaElement);return new t(...a)}});
+  // Обычный проигрыватель: сначала убеждаемся, что звуковой движок запустился, иначе музыка замолчит
+  async function hook(e){
+    if(taken.has(e)||e.paused||!/^blob:/.test(e.currentSrc)&&!e.srcObject&&!/^blob:/.test(e.src))return;taken.add(e);const ctx=new A({latencyHint:'playback'});
+    await Promise.race([ctx.resume().catch(()=>{}),new Promise(r=>setTimeout(r,1500))]);if(ctx.state!=='running'){ctx.close();taken.delete(e);return}
+    let s;try{s=make.call(ctx,e)}catch{ctx.close();return}
+    const c=chain(ctx,e);connect.call(s,c.in);let t=0;
+    e.addEventListener('volumechange',()=>tune(c));e.addEventListener('play',()=>{clearTimeout(t);ctx.resume()});e.addEventListener('pause',()=>{clearTimeout(t);t=setTimeout(()=>{if(e.paused)ctx.suspend()},1500)})}
+  const apply=()=>{if(active()){for(const n of outs)if(!chains.has(n.context))reroute(n);els.forEach(hook)}chains.forEach(c=>tune(c))};
+  const seen=e=>{els.add(e);if(active())setTimeout(()=>hook(e),250)};
+  document.addEventListener('playing',e=>seen(e.target),true);
+  const P=HTMLMediaElement.prototype,play=P.play;P.play=function(){if(!els.has(this)){els.add(this);this.addEventListener('playing',()=>seen(this))}return play.apply(this,arguments)};
+  addEventListener('message',e=>{const m=e.data;if(e.origin!=='https://hoshi.example'||!m||m.hoshi!=='eq'||!Array.isArray(m.g))return;g=F.map((_,i)=>Math.max(-12,Math.min(12,+m.g[i]||0)));night=!!m.night;apply()});
+})();
+// Во фреймах Spotify и Яндекс Музыки: у них нет своей команды громкости.
+(()=>{
+  if(window===window.top||!/^(open\.spotify\.com|music\.yandex\.(ru|by|kz|com))$/.test(location.hostname))return;
+  const HOST='https://hoshi.example',P=HTMLMediaElement.prototype,V=Object.getOwnPropertyDescriptor(P,'volume'),play=P.play,own=new WeakMap,els=new Set;
+  let k=.4;
+  const tell=o=>{try{window.top.postMessage(Object.assign({hoshi:1},o),HOST)}catch{}};
+  const fix=e=>V.set.call(e,Math.max(0,Math.min(1,(own.has(e)?own.get(e):1)*k)));
+  Object.defineProperty(P,'volume',{configurable:true,enumerable:true,get(){return own.has(this)?own.get(this):1},set(v){own.set(this,+v);fix(this)}});
+  const watch=e=>{if(els.has(e))return;els.add(e);fix(e);
+    const on=()=>{const m=navigator.mediaSession&&navigator.mediaSession.metadata;tell({ev:'state',playing:[...els].some(x=>!x.paused&&!x.ended),title:m&&m.title?(m.artist?m.artist+' — ':'')+m.title:document.title})};
+    for(const n of['play','playing','pause'])e.addEventListener(n,()=>setTimeout(on,60));e.addEventListener('ended',()=>{on();tell({ev:'ended'})})};
+  P.play=function(){watch(this);return play.apply(this,arguments)};
+  const button=()=>document.querySelector('[data-testid="play-pause-button"]')||[...document.querySelectorAll('button')].find(b=>/^(play|pause|слушать|играть|пауза|воспроизв|приостанов)/i.test((b.getAttribute('aria-label')||b.title||b.innerText||'').trim()));
+  addEventListener('message',e=>{
+    if(e.origin!==HOST||!e.data||e.data.hoshi!=='cmd')return;
+    const{cmd,value}=e.data;
+    if(cmd==='volume'){k=value/100;els.forEach(fix);return}
+    const live=[...els].some(x=>!x.paused);
+    if((cmd==='play')!==live){const b=button();if(b)b.click();else if(cmd==='pause')els.forEach(x=>x.pause())}
+  });
+  addEventListener('load',()=>tell({ev:'ready'}));
+})();
